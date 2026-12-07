@@ -42,22 +42,24 @@ npm test        # pruebas del sorteo
 ## Despliegue en AWS
 
 Todo corre en un solo proceso Node (~80 MB de RAM) en una instancia pequeña. La plantilla
-`infra/aws.yml` (CloudFormation) crea el grupo de seguridad, la instancia, una IP fija y deja la
+`infra/aws.yml` (CloudFormation) crea el grupo de seguridad, la instancia, una IP fija, CloudFront y deja la
 app instalada y corriendo detrás de Caddy.
 
 Requisitos: [AWS CLI](https://aws.amazon.com/cli/) configurado (`aws configure`) y una VPC por
 defecto en la región.
 
 ```powershell
-.infradesplegar.ps1                                   # HTTP por la IP
-.infradesplegar.ps1 -Dominio amigosecreto.midominio.com   # HTTPS con tu dominio
+.\infra\desplegar.ps1                                   # HTTPS con dirección xxxx.cloudfront.net
+.\infra\desplegar.ps1 -Dominio amigosecreto.midominio.com   # HTTPS con tu dominio
 ```
 
 Opciones: `-Region` (por defecto `us-east-1`), `-Tipo` (`t3.micro`), `-Llave` (par de llaves
 para SSH; sin ella se entra con Session Manager) y `-SinRol` (no crea el rol de Session Manager; úsalo con `-Llave` si tu usuario de AWS no puede crear roles IAM). Al terminar muestra la IP y la dirección; la
 instancia tarda unos 5-10 minutos más en instalar y compilar.
 
-- **HTTPS:** primero despliega sin dominio, crea un registro A de tu dominio hacia la IP que
+- **Sin dominio:** la plantilla crea una distribución de CloudFront y la app queda en
+  `https://xxxx.cloudfront.net` (HTTPS gratis). La instancia solo acepta tráfico de CloudFront.
+- **Dominio propio:** primero despliega sin dominio, crea un registro A de tu dominio hacia la IP que
   muestra y vuelve a ejecutar con `-Dominio`. Ojo: cambiar el dominio reemplaza la instancia, así
   que hazlo antes de tener datos reales (o respalda la base antes).
 - **Entrar a la instancia:** el comando `aws ssm start-session ...` que muestra el despliegue.

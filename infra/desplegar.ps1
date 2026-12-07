@@ -1,6 +1,6 @@
 # Crea (o actualiza) toda la infraestructura de Amigo Secreto en AWS con un solo comando.
 #
-#   .\infra\desplegar.ps1                                  # solo HTTP, por la IP
+#   .\infra\desplegar.ps1                                  # HTTPS con direccion xxxx.cloudfront.net
 #   .\infra\desplegar.ps1 -Dominio amigosecreto.midominio.com
 #   .\infra\desplegar.ps1 -Region sa-east-1 -Tipo t2.micro -Llave mi-llave
 #   .\infra\desplegar.ps1 -Llave mi-llave -SinRol          # si tu usuario de AWS no puede crear roles IAM
@@ -32,6 +32,12 @@ if ($LASTEXITCODE -ne 0 -or -not $ami -or $ami -eq 'None') {
   exit 1
 }
 
+# Lista de IPs de CloudFront: con ella el puerto 80 de la instancia solo le responde a CloudFront
+$prefijos = aws ec2 describe-managed-prefix-lists --region $Region `
+  --filters 'Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing' `
+  --query 'PrefixLists[0].PrefixListId' --output text
+if ($LASTEXITCODE -ne 0 -or -not $prefijos -or $prefijos -eq 'None') { $prefijos = '' }
+
 $plantilla = Join-Path $PSScriptRoot 'aws.yml'
 $ssm = if ($SinRol) { 'false' } else { 'true' }
 $argumentos = @(
@@ -40,7 +46,7 @@ $argumentos = @(
   '--stack-name', $Pila,
   '--template-file', $plantilla,
   '--parameter-overrides',
-  "ImageId=$ami", "SessionManager=$ssm", "InstanceType=$Tipo", "DomainName=$Dominio", "KeyName=$Llave"
+  "ImageId=$ami", "SessionManager=$ssm", "InstanceType=$Tipo", "DomainName=$Dominio", "KeyName=$Llave", "CloudFrontPrefixList=$prefijos"
 )
 if (-not $SinRol) { $argumentos += @('--capabilities', 'CAPABILITY_IAM') }
 

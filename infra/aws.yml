@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   Amigo Secreto - una instancia EC2 con la app (Node + SQLite) detras de Caddy.
-  Crea: grupo de seguridad, rol para Session Manager, instancia e IP fija.
+  Crea: grupo de seguridad, rol para Session Manager, instancia, IP fija y, sin dominio propio,
+  una distribucion de CloudFront que da una direccion https://xxxx.cloudfront.net gratis.
 
 Parameters:
   InstanceType:
@@ -20,7 +21,7 @@ Parameters:
     Default: ''
     Description: >
       Opcional. Dominio que ya apunta a la IP de esta instancia (ej. amigosecreto.midominio.com).
-      Con dominio, Caddy obtiene el certificado y sirve por HTTPS. Vacio = solo HTTP por la IP.
+      Con dominio, Caddy obtiene el certificado y sirve por HTTPS. Vacio = HTTPS por CloudFront.
   KeyName:
     Type: String
     Default: ''
@@ -32,6 +33,12 @@ Parameters:
   ImageId:
     Type: AWS::EC2::Image::Id
     Description: AMI de Amazon Linux 2023 x86_64 (el script desplegar.ps1 busca la mas reciente).
+  CloudFrontPrefixList:
+    Type: String
+    Default: ''
+    Description: >
+      Id de la lista de prefijos com.amazonaws.global.cloudfront.origin-facing en la region
+      (el script desplegar.ps1 la busca). Hace que el puerto 80 solo acepte a CloudFront.
   SessionManager:
     Type: String
     Default: 'true'
@@ -44,6 +51,9 @@ Conditions:
   HasKey: !Not [!Equals [!Ref KeyName, '']]
   HasDomain: !Not [!Equals [!Ref DomainName, '']]
   UseSsm: !Equals [!Ref SessionManager, 'true']
+  UseCdn: !Not [!Condition HasDomain]
+  LockToCdn: !And [!Condition UseCdn, !Not [!Equals [!Ref CloudFrontPrefixList, '']]]
+  IsUsEast1: !Equals [!Ref AWS::Region, us-east-1]
 
 Resources:
   SecurityGroup:
@@ -51,8 +61,15 @@ Resources:
     Properties:
       GroupDescription: Amigo Secreto - web
       SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
-        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        # Sin dominio, el publico entra por CloudFront y la instancia solo le responde a el.
+        - !If
+          - LockToCdn
+          - { IpProtocol: tcp, FromPort: 80, ToPort: 80, SourcePrefixListId: !Ref CloudFrontPrefixList }
+          - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - !If
+          - HasDomain
+          - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+          - !Ref AWS::NoValue
         - !If
           - HasKey
           - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SshCidr }
@@ -199,13 +216,51 @@ Resources:
       Domain: vpc
       InstanceId: !Ref Instance
 
+  # HTTPS gratis con direccion xxxx.cloudfront.net. No guarda en cache la app ni la API,
+  # solo los archivos de /assets (llevan huella en el nombre).
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Condition: UseCdn
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: amigo-secreto
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: app
+            # Nombre DNS publico de la IP fija (CloudFront no acepta una IP como origen)
+            DomainName: !Join
+              - ''
+              - - ec2-
+                - !Join ['-', !Split ['.', !Ref ElasticIp]]
+                - !If [IsUsEast1, '.compute-1.amazonaws.com', !Sub '.${AWS::Region}.compute.amazonaws.com']
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 80
+        DefaultCacheBehavior:
+          TargetOriginId: app
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # CachingDisabled
+          OriginRequestPolicyId: 33f36d5e-f398-46d9-b087-55269d54aa3c  # AllViewerAndCloudFrontHeaders
+        CacheBehaviors:
+          - PathPattern: /assets/*
+            TargetOriginId: app
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6        # CachingOptimized
+
 Outputs:
   Ip:
     Description: IP fija. Si usas dominio, crea un registro A hacia esta IP.
     Value: !Ref ElasticIp
   Url:
     Description: Direccion de la app (tarda unos 5-10 minutos en estar lista tras crear la pila).
-    Value: !If [HasDomain, !Sub 'https://${DomainName}', !Sub 'http://${ElasticIp}']
+    Value: !If [HasDomain, !Sub 'https://${DomainName}', !Sub 'https://${Cdn.DomainName}']
   InstanceId:
     Value: !Ref Instance
   Entrar:
