@@ -28,6 +28,12 @@ export function formatTime(time: string) {
   });
 }
 
+/** "lunes, 14 de diciembre a las 6:00 p. m." (o solo la fecha si no hay hora). */
+export function formatDeadline(date: string, time: string | null) {
+  const day = formatDate(date).toLowerCase();
+  return time ? `${day} a las ${formatTime(time)}` : day;
+}
+
 export const today = () => {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');

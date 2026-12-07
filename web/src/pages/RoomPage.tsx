@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, RoomView, Session, Wish } from '../api';
 import { useAuth } from '../auth';
-import { formatBudget, formatDate, formatTime } from '../format';
+import { formatBudget, formatDate, formatDeadline, formatTime } from '../format';
 
 type Act = (run: () => Promise<RoomView>) => Promise<boolean>;
 
@@ -96,8 +96,8 @@ export function RoomPage() {
           <span className="empty-icon" aria-hidden="true">⏳</span>
           <h3>Las inscripciones ya cerraron</h3>
           <p className="muted">
-            La fecha límite era el {formatDate(room.joinDeadline!).toLowerCase()}. Pídele a {room.ownerName} que la
-            amplíe si todavía quieres jugar.
+            La fecha límite era el {formatDeadline(room.joinDeadline!, room.joinDeadlineTime)}. Pídele a{' '}
+            {room.ownerName} que la amplíe si todavía quieres jugar.
           </p>
         </div>
       )}
@@ -159,8 +159,12 @@ function EventCard({ room }: { room: RoomView }) {
         </div>
         {room.joinDeadline && room.status === 'open' && (
           <div>
-            <dt>⏳ Inscripciones</dt>
-            <dd>{room.joinClosed ? 'Cerradas' : `Hasta el ${formatDate(room.joinDeadline).toLowerCase()}`}</dd>
+            <dt>⏳ Sorteo automático</dt>
+            <dd>
+              {room.joinClosed
+                ? 'Inscripciones cerradas'
+                : `El ${formatDeadline(room.joinDeadline, room.joinDeadlineTime)}`}
+            </dd>
           </div>
         )}
       </dl>
@@ -403,6 +407,14 @@ function OwnerPanel({ room, act }: { room: RoomView; act: Act }) {
           Enviar por WhatsApp
         </a>
       </div>
+
+      {room.joinDeadline && (
+        <p className={room.joinClosed ? 'error' : 'note'} role="status">
+          {room.joinClosed
+            ? 'La fecha límite ya pasó y no hubo suficientes participantes para sortear. Amplíala desde "Editar" para que puedan entrar más personas.'
+            : `⏳ Esta sala se sorteará sola el ${formatDeadline(room.joinDeadline, room.joinDeadlineTime)}. También puedes sortear antes.`}
+        </p>
+      )}
 
       <div className="draw-box">
         {missing > 0 ? (

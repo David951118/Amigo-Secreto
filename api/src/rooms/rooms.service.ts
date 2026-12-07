@@ -2,7 +2,10 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { randomInt, randomUUID } from 'crypto';
 import { AuthService, UserRow } from '../auth/auth.service';
@@ -26,6 +29,7 @@ interface RoomRow {
   starter_id: string | null;
   drawn_at: string | null;
   join_deadline: string | null;
+  join_deadline_time: string | null;
   created_at: string;
 }
 
@@ -47,20 +51,71 @@ const MIN_PARTICIPANTS = 3;
 // Sin letras ni números que se confundan al dictarlos (0/O, 1/I/L).
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-/** Fecha de hoy (AAAA-MM-DD) en hora de Colombia, sin depender del reloj del servidor. */
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+/** Cada cuánto se revisa si alguna sala llegó a su fecha límite. */
+const AUTO_DRAW_EVERY_MS = 30_000;
 
-const joinClosed = (room: { join_deadline: string | null }) =>
-  !!room.join_deadline && today() > room.join_deadline;
+/** Ahora (AAAA-MM-DDTHH:MM) en hora de Colombia (UTC-5, sin horario de verano). */
+const nowLocal = () => new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 16);
+
+type Deadline = { join_deadline: string | null; join_deadline_time: string | null };
+
+/** Momento límite de la sala; sin hora vale todo ese día. */
+const deadlineAt = (room: Deadline) =>
+  room.join_deadline ? `${room.join_deadline}T${room.join_deadline_time ?? '24:00'}` : null;
+
+/** Cumplida la fecha límite nadie más entra y la sala se sortea sola. */
+const joinClosed = (room: Deadline) => {
+  const limit = deadlineAt(room);
+  return !!limit && nowLocal() >= limit;
+};
 
 const fullName = (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`;
 
 @Injectable()
-export class RoomsService {
+export class RoomsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RoomsService.name);
+  private timer?: NodeJS.Timeout;
+
   constructor(
     private readonly db: Db,
     private readonly auth: AuthService,
   ) {}
+
+  onModuleInit() {
+    this.autoDrawDue();
+    this.timer = setInterval(() => this.autoDrawDue(), AUTO_DRAW_EVERY_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** Sortea las salas abiertas cuya fecha límite ya se cumplió y tienen suficientes participantes. */
+  private autoDrawDue() {
+    try {
+      const open = this.db.sql
+        .prepare("SELECT * FROM rooms WHERE status = 'open' AND join_deadline IS NOT NULL")
+        .all() as RoomRow[];
+      for (const room of open) this.autoDraw(room);
+    } catch (e) {
+      this.logger.error(`Sorteo automático: ${(e as Error).message}`);
+    }
+  }
+
+  /** Devuelve true si la sala quedó sorteada. Con menos del mínimo sigue abierta (y cerrada a nuevos). */
+  private autoDraw(room: RoomRow): boolean {
+    if (room.status !== 'open' || !joinClosed(room)) return false;
+    if (this.participants(room.id).length < MIN_PARTICIPANTS) return false;
+    try {
+      this.runDraw(room);
+      this.logger.log(`Sala ${room.code} sorteada automáticamente`);
+      return true;
+    } catch (e) {
+      this.logger.error(`Sala ${room.code}: ${(e as Error).message}`);
+      return false;
+    }
+  }
 
   // ---------- consultas ----------
 
@@ -101,7 +156,9 @@ export class RoomsService {
 
   /** Lo que ve cada quien de una sala. El amigo secreto solo viaja a su dueño. */
   view(code: string, user: UserRow | null) {
-    const room = this.room(code);
+    let room = this.room(code);
+    // Por si alguien abre la sala justo antes de la siguiente revisión periódica.
+    if (this.autoDraw(room)) room = this.room(code);
     const participants = this.participants(room.id);
     const owner = this.db.sql
       .prepare('SELECT first_name, last_name FROM users WHERE id = ?')
@@ -122,6 +179,7 @@ export class RoomsService {
       budgetMax: room.budget_max,
       maxOptions: room.max_options,
       joinDeadline: room.join_deadline,
+      joinDeadlineTime: room.join_deadline_time,
       joinClosed: room.status === 'open' && joinClosed(room),
       status: room.status,
       drawnAt: room.drawn_at,
@@ -187,12 +245,26 @@ export class RoomsService {
 
   // ---------- acciones del organizador ----------
 
-  private checkBudget(dto: RoomDto) {
+  private checkBudget(dto: RoomDto, open = true) {
     if (dto.budgetMax < dto.budgetMin) {
       throw new BadRequestException('El valor máximo del regalo no puede ser menor que el mínimo');
     }
-    if (dto.joinDeadline && dto.joinDeadline > dto.eventDate) {
-      throw new BadRequestException('La fecha límite para inscribirse no puede ser después del encuentro');
+    if (!dto.joinDeadline) {
+      dto.joinDeadlineTime = undefined;
+      return;
+    }
+    const limit = { join_deadline: dto.joinDeadline, join_deadline_time: dto.joinDeadlineTime ?? null };
+    const afterEvent =
+      dto.joinDeadline > dto.eventDate ||
+      (dto.joinDeadline === dto.eventDate &&
+        !!dto.joinDeadlineTime &&
+        !!dto.eventTime &&
+        dto.joinDeadlineTime > dto.eventTime);
+    if (afterEvent) {
+      throw new BadRequestException('La fecha límite del sorteo no puede ser después del encuentro');
+    }
+    if (open && joinClosed(limit)) {
+      throw new BadRequestException('La fecha y hora límite del sorteo ya pasó: elige una futura o quítala');
     }
   }
 
@@ -221,8 +293,9 @@ export class RoomsService {
       this.db.sql
         .prepare(
           `INSERT INTO rooms (id, code, owner_id, name, message, event_date, event_time, place,
-                              budget_min, budget_max, max_options, join_deadline, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              budget_min, budget_max, max_options, join_deadline, join_deadline_time,
+                              created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -237,6 +310,7 @@ export class RoomsService {
           dto.budgetMax,
           dto.maxOptions,
           dto.joinDeadline ?? null,
+          dto.joinDeadlineTime ?? null,
           now(),
         );
       if (dto.ownerParticipates) this.addParticipant(id, user.id, user.first_name, user.last_name);
@@ -246,13 +320,14 @@ export class RoomsService {
 
   update(code: string, dto: RoomDto, user: UserRow) {
     const room = this.ownedRoom(code, user);
-    this.checkBudget(dto);
     // Tras el sorteo se pueden corregir fecha, hora y lugar, pero no las reglas del juego.
     const drawn = room.status === 'drawn';
+    this.checkBudget(dto, !drawn);
     this.db.sql
       .prepare(
         `UPDATE rooms SET name = ?, message = ?, event_date = ?, event_time = ?, place = ?,
-                          budget_min = ?, budget_max = ?, max_options = ?, join_deadline = ?
+                          budget_min = ?, budget_max = ?, max_options = ?, join_deadline = ?,
+                          join_deadline_time = ?
          WHERE id = ?`,
       )
       .run(
@@ -264,7 +339,8 @@ export class RoomsService {
         drawn ? room.budget_min : dto.budgetMin,
         drawn ? room.budget_max : dto.budgetMax,
         drawn ? room.max_options : dto.maxOptions,
-        dto.joinDeadline ?? null,
+        drawn ? room.join_deadline : (dto.joinDeadline ?? null),
+        drawn ? room.join_deadline_time : (dto.joinDeadlineTime ?? null),
         room.id,
       );
     return this.view(code, user);
@@ -286,6 +362,12 @@ export class RoomsService {
 
   draw(code: string, user: UserRow) {
     const room = this.openRoom(this.ownedRoom(code, user));
+    this.runDraw(room);
+    return this.view(code, user);
+  }
+
+  /** Reparte los amigos secretos de una sala abierta (lo llama el organizador o la fecha límite). */
+  private runDraw(room: RoomRow) {
     const ids = this.participants(room.id).map((p) => p.id);
     if (ids.length < MIN_PARTICIPANTS) {
       throw new BadRequestException(
@@ -303,7 +385,6 @@ export class RoomsService {
         .run(order[0], now(), room.id);
       if (done.changes !== 1) throw new BadRequestException('El sorteo de esta sala ya se realizó');
     })();
-    return this.view(code, user);
   }
 
   // ---------- acciones de los participantes ----------

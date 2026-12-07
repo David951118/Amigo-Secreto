@@ -75,7 +75,7 @@ export class Db implements OnModuleDestroy {
       recovery_locked_until: 'TEXT',
     });
     this.addColumns('participants', { revealed_at: 'TEXT' });
-    this.addColumns('rooms', { join_deadline: 'TEXT' });
+    this.addColumns('rooms', { join_deadline: 'TEXT', join_deadline_time: 'TEXT' });
   }
 
   /** Migración mínima: agrega las columnas que le falten a una base ya creada. */

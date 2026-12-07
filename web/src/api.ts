@@ -70,6 +70,7 @@ export interface RoomView {
   budgetMax: number;
   maxOptions: number;
   joinDeadline: string | null;
+  joinDeadlineTime: string | null;
   joinClosed: boolean;
   status: 'open' | 'drawn';
   drawnAt: string | null;
@@ -111,5 +112,6 @@ export interface RoomInput {
   budgetMax: number;
   maxOptions: number;
   joinDeadline?: string;
+  joinDeadlineTime?: string;
   ownerParticipates?: boolean;
 }

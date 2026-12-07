@@ -22,6 +22,7 @@ export function RoomFormPage() {
   const [eventTime, setEventTime] = useState('');
   const [place, setPlace] = useState('');
   const [joinDeadline, setJoinDeadline] = useState('');
+  const [joinDeadlineTime, setJoinDeadlineTime] = useState('');
   const [budgetMin, setBudgetMin] = useState('20000');
   const [budgetMax, setBudgetMax] = useState('40000');
   const [maxOptions, setMaxOptions] = useState(3);
@@ -42,6 +43,7 @@ export function RoomFormPage() {
         setEventTime(r.eventTime ?? '');
         setPlace(r.place ?? '');
         setJoinDeadline(r.joinDeadline ?? '');
+        setJoinDeadlineTime(r.joinDeadlineTime ?? '');
         setBudgetMin(String(r.budgetMin));
         setBudgetMax(String(r.budgetMax));
         setMaxOptions(r.maxOptions);
@@ -58,7 +60,7 @@ export function RoomFormPage() {
     const max = Number(budgetMax);
     if (max < min) return setError('El valor máximo del regalo no puede ser menor que el mínimo');
     if (joinDeadline && joinDeadline > eventDate) {
-      return setError('La fecha límite para inscribirse no puede ser después del encuentro');
+      return setError('La fecha límite del sorteo no puede ser después del encuentro');
     }
     const body: RoomInput = {
       name,
@@ -70,6 +72,7 @@ export function RoomFormPage() {
       budgetMax: max,
       maxOptions,
       joinDeadline,
+      joinDeadlineTime: joinDeadline ? joinDeadlineTime : '',
       ...(editing ? {} : { ownerParticipates }),
     };
     setBusy(true);
@@ -132,11 +135,25 @@ export function RoomFormPage() {
         </label>
 
         {!drawn && (
-          <label>
-            Fecha límite para inscribirse <span className="optional">(opcional)</span>
-            <input type="date" value={joinDeadline} onChange={(e) => setJoinDeadline(e.target.value)} max={eventDate || undefined} />
-            <small>Después de ese día nadie más podrá entrar a la sala.</small>
-          </label>
+          <fieldset>
+            <legend>
+              Sorteo automático <span className="optional">(opcional)</span>
+            </legend>
+            <div className="row-2">
+              <label>
+                Fecha límite
+                <input type="date" value={joinDeadline} onChange={(e) => setJoinDeadline(e.target.value)} min={today()} max={eventDate || undefined} />
+              </label>
+              <label>
+                Hora límite
+                <input type="time" value={joinDeadlineTime} onChange={(e) => setJoinDeadlineTime(e.target.value)} disabled={!joinDeadline} />
+              </label>
+            </div>
+            <p className="muted">
+              Al llegar esa fecha y hora se cierran las inscripciones y la sala se sortea sola (si hay al menos 3
+              participantes). Sin hora, se sortea al terminar ese día. Si la dejas vacía, el sorteo lo inicias tú.
+            </p>
+          </fieldset>
         )}
 
         <fieldset disabled={drawn}>

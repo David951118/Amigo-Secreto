@@ -65,6 +65,11 @@ export class RoomDto {
   @Matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, { message: 'La fecha límite no es válida' })
   joinDeadline?: string;
 
+  @Transform(optional)
+  @IsOptional()
+  @Matches(/^[0-9]{2}:[0-9]{2}$/, { message: 'La hora límite no es válida' })
+  joinDeadlineTime?: string;
+
   @IsOptional()
   @IsBoolean()
   ownerParticipates?: boolean;
