@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, User } from '../api';
@@ -45,11 +46,11 @@ function PasswordForm() {
       <h2>Cambiar contraseña</h2>
       <label>
         Contraseña actual
-        <input type="password" value={currentPassword} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
+        <PasswordInput value={currentPassword} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
       </label>
       <label>
         Contraseña nueva
-        <input type="password" value={newPassword} onChange={(e) => setNew(e.target.value)} required minLength={6} autoComplete="new-password" />
+        <PasswordInput value={newPassword} onChange={(e) => setNew(e.target.value)} required minLength={6} autoComplete="new-password" />
         <small>Mínimo 6 caracteres.</small>
       </label>
       {form.error && <p className="error" role="alert">{form.error}</p>}
@@ -99,7 +100,7 @@ function SecurityForm() {
       </label>
       <label>
         Contraseña actual
-        <input type="password" value={currentPassword} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
+        <PasswordInput value={currentPassword} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
         <small>La pedimos para confirmar que eres tú.</small>
       </label>
       {form.error && <p className="error" role="alert">{form.error}</p>}

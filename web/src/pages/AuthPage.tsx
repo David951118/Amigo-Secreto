@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, Session } from '../api';
@@ -76,8 +77,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </label>
         <label>
           Contraseña
-          <input
-            type="password"
+          <PasswordInput
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required

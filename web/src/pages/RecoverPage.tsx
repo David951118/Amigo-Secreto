@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, Session } from '../api';
@@ -64,7 +65,7 @@ export function RecoverPage() {
             </label>
             <label>
               Contraseña nueva
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" />
+              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" />
               <small>Mínimo 6 caracteres.</small>
             </label>
           </>
