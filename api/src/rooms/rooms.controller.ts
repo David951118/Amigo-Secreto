@@ -64,6 +64,13 @@ export class RoomsController {
     return this.rooms.saveParticipation(code, dto, user);
   }
 
+  @Post(':code/me/reveal')
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  reveal(@Param('code') code: string, @CurrentUser() user: UserRow) {
+    return this.rooms.markRevealed(code, user);
+  }
+
   @Delete(':code/me')
   @UseGuards(AuthGuard)
   leave(@Param('code') code: string, @CurrentUser() user: UserRow) {

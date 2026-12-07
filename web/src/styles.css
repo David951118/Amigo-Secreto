@@ -1211,3 +1211,31 @@ select:focus {
   text-align: right;
   font-size: 0.95rem;
 }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
+.account-name {
+  font-weight: 800;
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+.legal h2 {
+  font-size: 1.2rem;
+  margin-top: 1.4rem;
+}
+
+.legal ul {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.45rem;
+  margin: 0 0 0.8em;
+}
+
+.footer > p + p {
+  padding-top: 0;
+}

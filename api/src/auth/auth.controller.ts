@@ -1,6 +1,13 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { LoginDto, RecoveryQuestionDto, RegisterDto, ResetPasswordDto } from './auth.dto';
+import {
+  ChangePasswordDto,
+  ChangeSecurityDto,
+  LoginDto,
+  RecoveryQuestionDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from './auth.dto';
 import { AuthGuard, CurrentUser, OptionalAuthGuard } from './auth.guard';
 import { AuthService, publicUser, UserRow } from './auth.service';
 
@@ -35,6 +42,20 @@ export class AuthController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto);
+  }
+
+  @Put('password')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @UseGuards(AuthGuard)
+  changePassword(@Body() dto: ChangePasswordDto, @CurrentUser() user: UserRow) {
+    return this.auth.changePassword(user, dto);
+  }
+
+  @Put('security')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @UseGuards(AuthGuard)
+  changeSecurity(@Body() dto: ChangeSecurityDto, @CurrentUser() user: UserRow) {
+    return this.auth.changeSecurity(user, dto);
   }
 
   @Get('me')

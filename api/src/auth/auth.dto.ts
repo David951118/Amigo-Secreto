@@ -65,3 +65,29 @@ export class ResetPasswordDto {
   @Length(6, 72, { message: 'La contraseña debe tener al menos 6 caracteres' })
   password: string;
 }
+
+export class ChangePasswordDto {
+  @IsString()
+  @Length(1, 72, { message: 'Escribe tu contraseña actual' })
+  currentPassword: string;
+
+  @IsString()
+  @Length(6, 72, { message: 'La contraseña nueva debe tener al menos 6 caracteres' })
+  newPassword: string;
+}
+
+export class ChangeSecurityDto {
+  @IsString()
+  @Length(1, 72, { message: 'Escribe tu contraseña actual' })
+  currentPassword: string;
+
+  @Transform(trim)
+  @IsString()
+  @Length(5, 120, { message: 'Elige una pregunta de seguridad' })
+  securityQuestion: string;
+
+  @Transform(trim)
+  @IsString()
+  @Length(2, 80, { message: 'Escribe la respuesta a tu pregunta de seguridad' })
+  securityAnswer: string;
+}

@@ -25,6 +25,7 @@ interface RoomRow {
   status: 'open' | 'drawn';
   starter_id: string | null;
   drawn_at: string | null;
+  join_deadline: string | null;
   created_at: string;
 }
 
@@ -37,6 +38,7 @@ interface ParticipantRow {
   observations: string | null;
   ready: number;
   gives_to: string | null;
+  revealed_at: string | null;
   created_at: string;
 }
 
@@ -44,6 +46,12 @@ const MAX_PARTICIPANTS = 100;
 const MIN_PARTICIPANTS = 3;
 // Sin letras ni números que se confundan al dictarlos (0/O, 1/I/L).
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** Fecha de hoy (AAAA-MM-DD) en hora de Colombia, sin depender del reloj del servidor. */
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+
+const joinClosed = (room: { join_deadline: string | null }) =>
+  !!room.join_deadline && today() > room.join_deadline;
 
 const fullName = (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`;
 
@@ -113,6 +121,8 @@ export class RoomsService {
       budgetMin: room.budget_min,
       budgetMax: room.budget_max,
       maxOptions: room.max_options,
+      joinDeadline: room.join_deadline,
+      joinClosed: room.status === 'open' && joinClosed(room),
       status: room.status,
       drawnAt: room.drawn_at,
       ownerName: fullName(owner),
@@ -125,6 +135,8 @@ export class RoomsService {
         ready: !!p.ready,
         isMe: p.id === me?.id,
         isOwner: p.user_id === room.owner_id,
+        // Solo el organizador sabe quién ya abrió su amigo secreto (no a quién le tocó).
+        seen: drawn && user?.id === room.owner_id ? !!p.revealed_at : null,
       })),
       me: me
         ? {
@@ -179,6 +191,9 @@ export class RoomsService {
     if (dto.budgetMax < dto.budgetMin) {
       throw new BadRequestException('El valor máximo del regalo no puede ser menor que el mínimo');
     }
+    if (dto.joinDeadline && dto.joinDeadline > dto.eventDate) {
+      throw new BadRequestException('La fecha límite para inscribirse no puede ser después del encuentro');
+    }
   }
 
   private newCode(): string {
@@ -206,8 +221,8 @@ export class RoomsService {
       this.db.sql
         .prepare(
           `INSERT INTO rooms (id, code, owner_id, name, message, event_date, event_time, place,
-                              budget_min, budget_max, max_options, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              budget_min, budget_max, max_options, join_deadline, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -221,6 +236,7 @@ export class RoomsService {
           dto.budgetMin,
           dto.budgetMax,
           dto.maxOptions,
+          dto.joinDeadline ?? null,
           now(),
         );
       if (dto.ownerParticipates) this.addParticipant(id, user.id, user.first_name, user.last_name);
@@ -236,7 +252,7 @@ export class RoomsService {
     this.db.sql
       .prepare(
         `UPDATE rooms SET name = ?, message = ?, event_date = ?, event_time = ?, place = ?,
-                          budget_min = ?, budget_max = ?, max_options = ?
+                          budget_min = ?, budget_max = ?, max_options = ?, join_deadline = ?
          WHERE id = ?`,
       )
       .run(
@@ -248,6 +264,7 @@ export class RoomsService {
         drawn ? room.budget_min : dto.budgetMin,
         drawn ? room.budget_max : dto.budgetMax,
         drawn ? room.max_options : dto.maxOptions,
+        dto.joinDeadline ?? null,
         room.id,
       );
     return this.view(code, user);
@@ -297,6 +314,9 @@ export class RoomsService {
     if (current && participants.some((p) => p.user_id === current.id)) {
       return { room: this.view(code, current) };
     }
+    if (joinClosed(room)) {
+      throw new BadRequestException('Las inscripciones de esta sala ya cerraron');
+    }
     if (participants.length >= MAX_PARTICIPANTS) {
       throw new BadRequestException('Esta sala ya está llena');
     }
@@ -338,6 +358,17 @@ export class RoomsService {
         .run(dto.observations ?? null, dto.ready ? 1 : 0, me.id);
     })();
     return this.view(code, user);
+  }
+
+  /** El participante abrió su amigo secreto: queda registrado para que el organizador lo vea. */
+  markRevealed(code: string, user: UserRow) {
+    const room = this.room(code);
+    if (room.status !== 'drawn') throw new BadRequestException('El sorteo aún no se ha hecho');
+    const me = this.myParticipation(room, user);
+    this.db.sql
+      .prepare('UPDATE participants SET revealed_at = ? WHERE id = ? AND revealed_at IS NULL')
+      .run(now(), me.id);
+    return { ok: true };
   }
 
   leave(code: string, user: UserRow) {

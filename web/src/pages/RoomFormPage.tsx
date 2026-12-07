@@ -21,6 +21,7 @@ export function RoomFormPage() {
   const [eventDate, setEventDate] = useState('');
   const [eventTime, setEventTime] = useState('');
   const [place, setPlace] = useState('');
+  const [joinDeadline, setJoinDeadline] = useState('');
   const [budgetMin, setBudgetMin] = useState('20000');
   const [budgetMax, setBudgetMax] = useState('40000');
   const [maxOptions, setMaxOptions] = useState(3);
@@ -40,6 +41,7 @@ export function RoomFormPage() {
         setEventDate(r.eventDate);
         setEventTime(r.eventTime ?? '');
         setPlace(r.place ?? '');
+        setJoinDeadline(r.joinDeadline ?? '');
         setBudgetMin(String(r.budgetMin));
         setBudgetMax(String(r.budgetMax));
         setMaxOptions(r.maxOptions);
@@ -55,6 +57,9 @@ export function RoomFormPage() {
     const min = Number(budgetMin);
     const max = Number(budgetMax);
     if (max < min) return setError('El valor máximo del regalo no puede ser menor que el mínimo');
+    if (joinDeadline && joinDeadline > eventDate) {
+      return setError('La fecha límite para inscribirse no puede ser después del encuentro');
+    }
     const body: RoomInput = {
       name,
       message,
@@ -64,6 +69,7 @@ export function RoomFormPage() {
       budgetMin: min,
       budgetMax: max,
       maxOptions,
+      joinDeadline,
       ...(editing ? {} : { ownerParticipates }),
     };
     setBusy(true);
@@ -124,6 +130,14 @@ export function RoomFormPage() {
           Lugar <span className="optional">(opcional)</span>
           <input value={place} onChange={(e) => setPlace(e.target.value)} maxLength={160} placeholder="Casa de la abuela" />
         </label>
+
+        {!drawn && (
+          <label>
+            Fecha límite para inscribirse <span className="optional">(opcional)</span>
+            <input type="date" value={joinDeadline} onChange={(e) => setJoinDeadline(e.target.value)} max={eventDate || undefined} />
+            <small>Después de ese día nadie más podrá entrar a la sala.</small>
+          </label>
+        )}
 
         <fieldset disabled={drawn}>
           <legend>Valor del regalo</legend>

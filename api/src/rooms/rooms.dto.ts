@@ -60,6 +60,11 @@ export class RoomDto {
   @Max(5)
   maxOptions: number;
 
+  @Transform(optional)
+  @IsOptional()
+  @Matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, { message: 'La fecha límite no es válida' })
+  joinDeadline?: string;
+
   @IsOptional()
   @IsBoolean()
   ownerParticipates?: boolean;

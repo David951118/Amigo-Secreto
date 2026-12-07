@@ -1,15 +1,18 @@
 import { ReactNode, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
+import { NEQUI, PORTFOLIO_URL } from './contact';
+import { AccountPage } from './pages/AccountPage';
 import { AuthPage } from './pages/AuthPage';
 import { Dashboard } from './pages/Dashboard';
 import { Landing } from './pages/Landing';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { RecoverPage } from './pages/RecoverPage';
 import { RoomFormPage } from './pages/RoomFormPage';
 import { RoomPage } from './pages/RoomPage';
 
 function Header() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   return (
     <header className="topbar">
       <Link to={user ? '/salas' : '/'} className="brand">
@@ -20,11 +23,7 @@ function Header() {
       </Link>
       <nav>
         {user && <Link to="/salas">Mis salas</Link>}
-        {user && !user.isGuest && (
-          <button className="link" onClick={logout}>
-            Salir
-          </button>
-        )}
+        {user && !user.isGuest && <Link to="/cuenta">Mi cuenta</Link>}
         {user?.isGuest && (
           <Link to="/registro" className="btn btn-small btn-gold">
             Crear cuenta
@@ -36,8 +35,6 @@ function Header() {
   );
 }
 
-const PORTFOLIO_URL = 'https://portafolio-qqc9tr9cx-david951118s-projects.vercel.app/';
-const NEQUI = '3166297641';
 
 function Footer() {
   const [copied, setCopied] = useState(false);
@@ -56,6 +53,9 @@ function Footer() {
     <footer className="footer">
       <div className="cenefa" aria-hidden="true" />
       <p>Hecho con cariño para las novenas, los aguinaldos y las reuniones en familia.</p>
+      <p>
+        <Link to="/privacidad">Privacidad y términos</Link>
+      </p>
       <div className="footer-support">
         <p>
           ¿Sugerencias o ideas? Escríbeme desde{' '}
@@ -96,6 +96,8 @@ export function App() {
           <Route path="/ingresar" element={<AuthPage mode="login" />} />
           <Route path="/registro" element={<AuthPage mode="register" />} />
           <Route path="/recuperar" element={<RecoverPage />} />
+          <Route path="/privacidad" element={<PrivacyPage />} />
+          <Route path="/cuenta" element={<Private account><AccountPage /></Private>} />
           <Route path="/salas" element={<Private><Dashboard /></Private>} />
           <Route path="/salas/nueva" element={<Private account><RoomFormPage /></Private>} />
           <Route path="/s/:code" element={<RoomPage />} />

@@ -2,14 +2,9 @@ import { FormEvent, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, Session } from '../api';
 import { useAuth } from '../auth';
+import { SECURITY_QUESTIONS } from '../questions';
 
-const QUESTIONS = [
-  '¿Cómo se llamaba tu primera mascota?',
-  '¿En qué barrio o vereda creciste?',
-  '¿Cómo se llamaba tu escuela primaria?',
-  '¿Cuál es el segundo nombre de tu mamá?',
-  '¿Cuál era tu apodo cuando eras niño?',
-];
+const QUESTIONS = SECURITY_QUESTIONS;
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { user, setSession } = useAuth();
@@ -123,6 +118,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <button className="btn btn-primary btn-big" disabled={busy}>
           {busy ? 'Un momento…' : register ? 'Crear cuenta' : 'Ingresar'}
         </button>
+        {register && (
+          <p className="center muted small">
+            Al crear tu cuenta aceptas los <Link to="/privacidad">términos y la política de privacidad</Link>.
+          </p>
+        )}
         <p className="center muted">
           {register ? (
             <>¿Ya tienes cuenta? <Link to={`/ingresar${query}`}>Ingresa</Link></>

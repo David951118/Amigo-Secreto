@@ -46,6 +46,7 @@ export interface User {
   lastName: string;
   email: string | null;
   isGuest: boolean;
+  securityQuestion: string | null;
 }
 
 export interface Session {
@@ -68,13 +69,15 @@ export interface RoomView {
   budgetMin: number;
   budgetMax: number;
   maxOptions: number;
+  joinDeadline: string | null;
+  joinClosed: boolean;
   status: 'open' | 'drawn';
   drawnAt: string | null;
   ownerName: string;
   isOwner: boolean;
   minParticipants: number;
   starterName: string | null;
-  participants: { id: string; name: string; ready: boolean; isMe: boolean; isOwner: boolean }[];
+  participants: { id: string; name: string; ready: boolean; isMe: boolean; isOwner: boolean; seen: boolean | null }[];
   me: {
     id: string;
     firstName: string;
@@ -107,5 +110,6 @@ export interface RoomInput {
   budgetMin: number;
   budgetMax: number;
   maxOptions: number;
+  joinDeadline?: string;
   ownerParticipates?: boolean;
 }

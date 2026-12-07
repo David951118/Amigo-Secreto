@@ -32,7 +32,12 @@ export function RoomPage() {
   }, [authLoading, user?.id, load]);
 
   // Mientras se espera el sorteo, la sala se refresca sola.
-  const waiting = room?.status === 'open' && (!!room.me || room.isOwner);
+  // Después, el organizador sigue viendo en vivo quién ya abrió su amigo secreto.
+  const waiting = room
+    ? room.status === 'open'
+      ? !!room.me || room.isOwner
+      : room.isOwner && room.participants.some((p) => !p.seen)
+    : false;
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => {
@@ -72,22 +77,31 @@ export function RoomPage() {
       <EventCard room={room} />
       {actionError && <p className="error" role="alert">{actionError}</p>}
 
+      {drawn && room.isOwner && <DrawnOwnerPanel room={room} />}
       {drawn && room.match && <Reveal room={room} />}
-      {drawn && !room.match && (
+      {drawn && !room.match && !room.isOwner && (
         <div className="card empty">
           <span className="empty-icon" aria-hidden="true">🎁</span>
           <h3>El sorteo de esta sala ya se hizo</h3>
           <p className="muted">
-            {room.isOwner
-              ? 'Cada participante ya puede ver su amigo secreto entrando a este mismo enlace.'
-              : 'Si participaste, ingresa con tu cuenta o abre el enlace en el dispositivo donde te inscribiste.'}
+            Si participaste, ingresa con tu cuenta o abre el enlace en el dispositivo donde te inscribiste.
           </p>
           {!user && <Link to={`/ingresar?volver=${encodeURIComponent(`/s/${room.code}`)}`} className="btn btn-primary">Ingresar</Link>}
         </div>
       )}
 
       {!drawn && room.isOwner && <OwnerPanel room={room} act={act} />}
-      {!drawn && !room.me && !room.isOwner && (
+      {!drawn && !room.me && !room.isOwner && room.joinClosed && (
+        <div className="card empty">
+          <span className="empty-icon" aria-hidden="true">⏳</span>
+          <h3>Las inscripciones ya cerraron</h3>
+          <p className="muted">
+            La fecha límite era el {formatDate(room.joinDeadline!).toLowerCase()}. Pídele a {room.ownerName} que la
+            amplíe si todavía quieres jugar.
+          </p>
+        </div>
+      )}
+      {!drawn && !room.me && !room.isOwner && !room.joinClosed && (
         <JoinForm
           room={room}
           onJoined={(r) => {
@@ -143,6 +157,12 @@ function EventCard({ room }: { room: RoomView }) {
           <dt>💰 Valor del regalo</dt>
           <dd>{formatBudget(room.budgetMin, room.budgetMax)}</dd>
         </div>
+        {room.joinDeadline && room.status === 'open' && (
+          <div>
+            <dt>⏳ Inscripciones</dt>
+            <dd>{room.joinClosed ? 'Cerradas' : `Hasta el ${formatDate(room.joinDeadline).toLowerCase()}`}</dd>
+          </div>
+        )}
       </dl>
     </header>
   );
@@ -379,7 +399,7 @@ function OwnerPanel({ room, act }: { room: RoomView; act: Act }) {
         <button className="btn btn-plain" onClick={copy}>
           {copied ? '¡Copiado!' : 'Copiar'}
         </button>
-        <a className="btn btn-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(invite)}`} target="_blank" rel="noreferrer">
+        <a className="btn btn-whatsapp" href={whatsapp(invite)} target="_blank" rel="noreferrer">
           Enviar por WhatsApp
         </a>
       </div>
@@ -460,6 +480,41 @@ function OwnerPanel({ room, act }: { room: RoomView; act: Act }) {
   );
 }
 
+const whatsapp = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+/** Tras el sorteo: avisar al grupo y seguir quién ya abrió su amigo secreto. */
+function DrawnOwnerPanel({ room }: { room: RoomView }) {
+  const link = `${window.location.origin}/s/${room.code}`;
+  const total = room.participants.length;
+  const seen = room.participants.filter((p) => p.seen).length;
+  const notice = `🎁 ¡Ya se hizo el sorteo de "${room.name}"! Entra con el mismo enlace y descubre a tu amigo secreto (que nadie te vea 🤫): ${link}`;
+  const reminder = `👀 Recordatorio de "${room.name}": todavía hay quien no ha visto a su amigo secreto. Entren aquí: ${link}`;
+
+  return (
+    <div className="card owner">
+      <h2>¡Sorteo hecho! 🎉</h2>
+      <p className="muted">
+        Avísale al grupo para que cada quien entre a descubrir a su amigo secreto. Tú solo ves quién ya lo abrió,
+        no a quién le tocó cada uno.
+      </p>
+      <div className="draw-box">
+        <p>
+          <strong>
+            {seen} de {total}
+          </strong>{' '}
+          {seen === total ? 'ya vieron su amigo secreto. ¡Todos listos!' : 'ya vieron su amigo secreto.'}
+        </p>
+        <a className="btn btn-whatsapp btn-big" href={whatsapp(seen > 0 && seen < total ? reminder : notice)} target="_blank" rel="noreferrer">
+          {seen > 0 && seen < total ? 'Recordar por WhatsApp' : 'Avisar por WhatsApp'}
+        </a>
+      </div>
+      <div className="owner-links">
+        <Link to={`/s/${room.code}/editar`}>Editar fecha, hora o lugar</Link>
+      </div>
+    </div>
+  );
+}
+
 function Participants({ room, act }: { room: RoomView; act: Act }) {
   const canKick = room.isOwner && room.status === 'open';
   return (
@@ -479,6 +534,9 @@ function Participants({ room, act }: { room: RoomView; act: Act }) {
             </span>
             {room.status === 'open' && (
               <span className={`pill ${p.ready ? 'pill-done' : 'pill-open'}`}>{p.ready ? 'Listo' : 'Escribiendo deseos'}</span>
+            )}
+            {p.seen !== null && (
+              <span className={`pill ${p.seen ? 'pill-done' : 'pill-open'}`}>{p.seen ? 'Ya lo vio' : 'Sin ver'}</span>
             )}
             {canKick && !p.isMe && (
               <button
@@ -506,6 +564,8 @@ function Reveal({ room }: { room: RoomView }) {
 
   function reveal() {
     localStorage.setItem(key, '1');
+    // Avisa al servidor para que el organizador sepa que ya lo vio; si falla, no pasa nada.
+    api('POST', `/rooms/${room.code}/me/reveal`).catch(() => {});
     setOpen(true);
   }
 

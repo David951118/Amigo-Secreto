@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   HttpException,
   Injectable,
   NotFoundException,
@@ -10,7 +11,13 @@ import { compare, hash } from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import type { Request } from 'express';
 import { Db, now } from '../db';
-import { LoginDto, RegisterDto, ResetPasswordDto } from './auth.dto';
+import {
+  ChangePasswordDto,
+  ChangeSecurityDto,
+  LoginDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from './auth.dto';
 
 export interface UserRow {
   id: string;
@@ -43,6 +50,7 @@ export const publicUser = (u: UserRow) => ({
   lastName: u.last_name,
   email: u.email,
   isGuest: !u.email,
+  securityQuestion: u.security_question,
 });
 
 @Injectable()
@@ -120,6 +128,31 @@ export class AuthService {
 
     if (current && !current.email && current.id !== user.id) this.mergeGuest(current.id, user.id);
     return this.session(user);
+  }
+
+  private async requirePassword(user: UserRow, password: string) {
+    const ok = user.password_hash ? await compare(password, user.password_hash) : false;
+    if (!ok) throw new ForbiddenException('La contraseña actual no es correcta');
+  }
+
+  async changePassword(user: UserRow, dto: ChangePasswordDto) {
+    await this.requirePassword(user, dto.currentPassword);
+    this.db.sql
+      .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .run(await hash(dto.newPassword, 10), user.id);
+    return { user: publicUser(this.findById(user.id)!) };
+  }
+
+  async changeSecurity(user: UserRow, dto: ChangeSecurityDto) {
+    await this.requirePassword(user, dto.currentPassword);
+    this.db.sql
+      .prepare(
+        `UPDATE users SET security_question = ?, security_answer_hash = ?,
+                          recovery_fails = 0, recovery_locked_until = NULL
+         WHERE id = ?`,
+      )
+      .run(dto.securityQuestion, await hash(normalizeAnswer(dto.securityAnswer), 10), user.id);
+    return { user: publicUser(this.findById(user.id)!) };
   }
 
   private recoverable(email: string): UserRow {

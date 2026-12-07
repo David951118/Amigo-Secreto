@@ -39,51 +39,31 @@ npm test        # pruebas del sorteo
 | `PORT`       | Puerto HTTP                                         | `3000`                      |
 | `DB_PATH`    | Archivo SQLite                                      | `api/data/amigosecreto.db`  |
 
-## Despliegue en AWS (una instancia EC2 pequeña)
+## Despliegue en AWS
 
-Todo corre en un solo proceso Node (~80 MB de RAM), así que basta una `t3.micro`/`t4g.micro`.
+Todo corre en un solo proceso Node (~80 MB de RAM) en una instancia pequeña. La plantilla
+`infra/aws.yml` (CloudFormation) crea el grupo de seguridad, la instancia, una IP fija y deja la
+app instalada y corriendo detrás de Caddy.
 
-1. Crear la instancia con Amazon Linux 2023 y abrir los puertos 22, 80 y 443 en el grupo de seguridad.
-2. En la instancia:
+Requisitos: [AWS CLI](https://aws.amazon.com/cli/) configurado (`aws configure`) y una VPC por
+defecto en la región.
 
-   ```bash
-   sudo dnf install -y nodejs20 git
-   git clone <tu-repositorio> amigosecreto && cd amigosecreto
-   npm run setup && npm run build
-   ```
+```powershell
+.infradesplegar.ps1                                   # HTTP por la IP
+.infradesplegar.ps1 -Dominio amigosecreto.midominio.com   # HTTPS con tu dominio
+```
 
-   Si la compilación se queda sin memoria en una instancia de 1 GB, compila en tu equipo y sube
-   `api/dist` y `web/dist`, o agrega 1 GB de swap.
-3. Crear el servicio `/etc/systemd/system/amigosecreto.service`:
+Opciones: `-Region` (por defecto `us-east-1`), `-Tipo` (`t3.micro`), `-Llave` (par de llaves
+para SSH; sin ella se entra con Session Manager). Al terminar muestra la IP y la dirección; la
+instancia tarda unos 5-10 minutos más en instalar y compilar.
 
-   ```ini
-   [Unit]
-   Description=Amigo Secreto
-   After=network.target
-
-   [Service]
-   User=ec2-user
-   WorkingDirectory=/home/ec2-user/amigosecreto/api
-   Environment=NODE_ENV=production
-   Environment=PORT=3000
-   Environment=JWT_SECRET=<pega aquí el resultado de: openssl rand -hex 32>
-   ExecStart=/usr/bin/node dist/main.js
-   Restart=always
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-
-   ```bash
-   sudo systemctl enable --now amigosecreto
-   ```
-4. HTTPS: apunta tu dominio a la IP de la instancia e instala [Caddy](https://caddyserver.com)
-   como proxy; saca el certificado solo. `/etc/caddy/Caddyfile`:
-
-   ```
-   tudominio.com {
-       reverse_proxy localhost:3000
-   }
-   ```
-5. Copia de seguridad: todo está en `api/data/amigosecreto.db`. Un cron diario con
-   `sqlite3 amigosecreto.db ".backup copia.db"` y subirlo a S3 es suficiente.
+- **HTTPS:** primero despliega sin dominio, crea un registro A de tu dominio hacia la IP que
+  muestra y vuelve a ejecutar con `-Dominio`. Ojo: cambiar el dominio reemplaza la instancia, así
+  que hazlo antes de tener datos reales (o respalda la base antes).
+- **Entrar a la instancia:** el comando `aws ssm start-session ...` que muestra el despliegue.
+- **Ver la instalación:** `sudo cat /var/log/amigosecreto-setup.log` (termina en `LISTO`).
+- **Publicar cambios:** sube a GitHub y en la instancia ejecuta `sudo amigosecreto-update`.
+- **Datos:** `/var/lib/amigosecreto/amigosecreto.db`. No hay copia de seguridad automática:
+  programa instantáneas del disco (EBS) o copia ese archivo a S3.
+- **Borrar todo:** `aws cloudformation delete-stack --stack-name amigo-secreto --region us-east-1`
+  (elimina también la base de datos).

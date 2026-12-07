@@ -1,0 +1,203 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Amigo Secreto - una instancia EC2 con la app (Node + SQLite) detras de Caddy.
+  Crea: grupo de seguridad, rol para Session Manager, instancia e IP fija.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    Description: Tipo de instancia (x86_64). t3.micro o t2.micro segun lo que cubra tu capa gratuita.
+  RepoUrl:
+    Type: String
+    Default: https://github.com/David951118/Amigo-Secreto.git
+    Description: Repositorio publico de donde se descarga la app.
+  Branch:
+    Type: String
+    Default: main
+  DomainName:
+    Type: String
+    Default: ''
+    Description: >
+      Opcional. Dominio que ya apunta a la IP de esta instancia (ej. amigosecreto.midominio.com).
+      Con dominio, Caddy obtiene el certificado y sirve por HTTPS. Vacio = solo HTTP por la IP.
+  KeyName:
+    Type: String
+    Default: ''
+    Description: Opcional. Par de llaves EC2 para entrar por SSH. Vacio = solo Session Manager.
+  SshCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Desde que IPs se permite SSH (solo aplica si diste KeyName). Mejor tu-ip/32.
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Conditions:
+  HasKey: !Not [!Equals [!Ref KeyName, '']]
+  HasDomain: !Not [!Equals [!Ref DomainName, '']]
+
+Resources:
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Amigo Secreto - web
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - !If
+          - HasKey
+          - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SshCidr }
+          - !Ref AWS::NoValue
+
+  # Permite entrar a la instancia con "aws ssm start-session", sin llaves ni puerto 22.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: !Ref InstanceType
+      KeyName: !If [HasKey, !Ref KeyName, !Ref AWS::NoValue]
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 10, VolumeType: gp3, DeleteOnTermination: true }
+      Tags:
+        - { Key: Name, Value: amigo-secreto }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Primer arranque: instala todo y deja la app corriendo.
+            # Registro: /var/log/amigosecreto-setup.log
+            exec > /var/log/amigosecreto-setup.log 2>&1
+            set -eux
+
+            # La compilacion no cabe en 1 GB de RAM: se agrega intercambio.
+            fallocate -l 2G /swapfile
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+            dnf install -y git tar gzip
+
+            # Node.js oficial (version fija)
+            curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.gz \
+              | tar -xz -C /usr/local --strip-components=1
+
+            # Caddy: proxy en los puertos 80/443 y certificado HTTPS automatico
+            curl -fsSL https://github.com/caddyserver/caddy/releases/download/v2.8.4/caddy_2.8.4_linux_amd64.tar.gz \
+              | tar -xz -C /usr/local/bin caddy
+            mkdir -p /etc/caddy /var/lib/caddy
+            cat > /etc/caddy/Caddyfile <<'CADDY'
+            ${SiteAddress} {
+                encode gzip
+                reverse_proxy localhost:3000
+            }
+            CADDY
+
+            # Usuario sin privilegios, codigo en /opt y datos aparte en /var/lib
+            useradd --system --create-home --home-dir /opt/amigosecreto --shell /sbin/nologin amigo
+            mkdir -p /var/lib/amigosecreto
+            chown amigo:amigo /var/lib/amigosecreto
+            chmod 700 /var/lib/amigosecreto
+
+            # El secreto de sesiones se genera en la instancia; no viaja por la plantilla.
+            umask 077
+            echo "JWT_SECRET=$(openssl rand -hex 32)" > /etc/amigosecreto.env
+            umask 022
+
+            sudo -H -u amigo git clone --branch ${Branch} ${RepoUrl} /opt/amigosecreto/app
+
+            # Actualizar la app: sudo amigosecreto-update
+            cat > /usr/local/bin/amigosecreto-update <<'UPDATE'
+            #!/bin/bash
+            set -eu
+            cd /opt/amigosecreto/app
+            sudo -H -u amigo git pull --ff-only
+            sudo -H -u amigo env PATH=/usr/local/bin:/usr/bin:/bin npm run setup
+            sudo -H -u amigo env PATH=/usr/local/bin:/usr/bin:/bin npm run build
+            systemctl restart amigosecreto
+            UPDATE
+            chmod +x /usr/local/bin/amigosecreto-update
+
+            cat > /etc/systemd/system/amigosecreto.service <<'UNIT'
+            [Unit]
+            Description=Amigo Secreto
+            After=network.target
+
+            [Service]
+            User=amigo
+            WorkingDirectory=/opt/amigosecreto/app/api
+            Environment=NODE_ENV=production
+            Environment=PORT=3000
+            Environment=DB_PATH=/var/lib/amigosecreto/amigosecreto.db
+            EnvironmentFile=/etc/amigosecreto.env
+            ExecStart=/usr/local/bin/node dist/main.js
+            Restart=always
+            RestartSec=3
+
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+
+            cat > /etc/systemd/system/caddy.service <<'UNIT'
+            [Unit]
+            Description=Caddy
+            After=network-online.target
+            Wants=network-online.target
+
+            [Service]
+            Environment=XDG_DATA_HOME=/var/lib/caddy
+            Environment=XDG_CONFIG_HOME=/var/lib/caddy
+            ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
+            Restart=always
+            RestartSec=5
+
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+
+            systemctl daemon-reload
+            systemctl enable amigosecreto caddy
+            /usr/local/bin/amigosecreto-update
+            systemctl start caddy
+            echo "LISTO"
+          - SiteAddress: !If [HasDomain, !Ref DomainName, ':80']
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Instance
+
+Outputs:
+  Ip:
+    Description: IP fija. Si usas dominio, crea un registro A hacia esta IP.
+    Value: !Ref ElasticIp
+  Url:
+    Description: Direccion de la app (tarda unos 5-10 minutos en estar lista tras crear la pila).
+    Value: !If [HasDomain, !Sub 'https://${DomainName}', !Sub 'http://${ElasticIp}']
+  InstanceId:
+    Value: !Ref Instance
+  Entrar:
+    Description: Abrir una terminal en la instancia.
+    Value: !Sub 'aws ssm start-session --target ${Instance} --region ${AWS::Region}'

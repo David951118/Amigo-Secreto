@@ -6,6 +6,7 @@ interface AuthState {
   /** true mientras se recupera la sesión guardada en el dispositivo */
   loading: boolean;
   setSession: (session: Session) => void;
+  setUser: (user: User) => void;
   logout: () => void;
 }
 
@@ -35,7 +36,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, setSession, logout }), [user, loading, setSession, logout]);
+  const value = useMemo(
+    () => ({ user, loading, setSession, setUser, logout }),
+    [user, loading, setSession, logout],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
