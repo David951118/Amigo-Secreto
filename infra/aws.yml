@@ -29,13 +29,21 @@ Parameters:
     Type: String
     Default: 0.0.0.0/0
     Description: Desde que IPs se permite SSH (solo aplica si diste KeyName). Mejor tu-ip/32.
-  LatestAmi:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: AMI de Amazon Linux 2023 x86_64 (el script desplegar.ps1 busca la mas reciente).
+  SessionManager:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >
+      Crea el rol que permite entrar con "aws ssm start-session". Requiere permisos de IAM;
+      con 'false' no se crea ningun rol y la unica entrada es SSH (KeyName).
 
 Conditions:
   HasKey: !Not [!Equals [!Ref KeyName, '']]
   HasDomain: !Not [!Equals [!Ref DomainName, '']]
+  UseSsm: !Equals [!Ref SessionManager, 'true']
 
 Resources:
   SecurityGroup:
@@ -53,6 +61,7 @@ Resources:
   # Permite entrar a la instancia con "aws ssm start-session", sin llaves ni puerto 22.
   InstanceRole:
     Type: AWS::IAM::Role
+    Condition: UseSsm
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -65,16 +74,17 @@ Resources:
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
+    Condition: UseSsm
     Properties:
       Roles: [!Ref InstanceRole]
 
   Instance:
     Type: AWS::EC2::Instance
     Properties:
-      ImageId: !Ref LatestAmi
+      ImageId: !Ref ImageId
       InstanceType: !Ref InstanceType
       KeyName: !If [HasKey, !Ref KeyName, !Ref AWS::NoValue]
-      IamInstanceProfile: !Ref InstanceProfile
+      IamInstanceProfile: !If [UseSsm, !Ref InstanceProfile, !Ref AWS::NoValue]
       SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
@@ -200,4 +210,7 @@ Outputs:
     Value: !Ref Instance
   Entrar:
     Description: Abrir una terminal en la instancia.
-    Value: !Sub 'aws ssm start-session --target ${Instance} --region ${AWS::Region}'
+    Value: !If
+      - UseSsm
+      - !Sub 'aws ssm start-session --target ${Instance} --region ${AWS::Region}'
+      - !Sub 'ssh -i <tu-llave.pem> ec2-user@${ElasticIp}'

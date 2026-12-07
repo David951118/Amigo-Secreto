@@ -54,7 +54,7 @@ defecto en la región.
 ```
 
 Opciones: `-Region` (por defecto `us-east-1`), `-Tipo` (`t3.micro`), `-Llave` (par de llaves
-para SSH; sin ella se entra con Session Manager). Al terminar muestra la IP y la dirección; la
+para SSH; sin ella se entra con Session Manager) y `-SinRol` (no crea el rol de Session Manager; úsalo con `-Llave` si tu usuario de AWS no puede crear roles IAM). Al terminar muestra la IP y la dirección; la
 instancia tarda unos 5-10 minutos más en instalar y compilar.
 
 - **HTTPS:** primero despliega sin dominio, crea un registro A de tu dominio hacia la IP que

@@ -3,6 +3,7 @@
 #   .\infra\desplegar.ps1                                  # solo HTTP, por la IP
 #   .\infra\desplegar.ps1 -Dominio amigosecreto.midominio.com
 #   .\infra\desplegar.ps1 -Region sa-east-1 -Tipo t2.micro -Llave mi-llave
+#   .\infra\desplegar.ps1 -Llave mi-llave -SinRol          # si tu usuario de AWS no puede crear roles IAM
 #
 # Requiere AWS CLI configurado (aws configure). Para borrar todo:
 #   aws cloudformation delete-stack --stack-name amigo-secreto --region us-east-1
@@ -12,17 +13,38 @@ param(
   [string]$Pila = 'amigo-secreto',
   [string]$Tipo = 't3.micro',
   [string]$Dominio = '',
-  [string]$Llave = ''
+  [string]$Llave = '',
+  # No crea el rol de Session Manager (no requiere permisos de IAM). Exige -Llave para poder entrar.
+  [switch]$SinRol
 )
 
-$plantilla = Join-Path $PSScriptRoot 'aws.yml'
+if ($SinRol -and -not $Llave) {
+  Write-Host 'Con -SinRol debes indicar -Llave: sin rol ni llave no habria como entrar a la instancia.'
+  exit 1
+}
 
-aws cloudformation deploy `
-  --region $Region `
-  --stack-name $Pila `
-  --template-file $plantilla `
-  --capabilities CAPABILITY_IAM `
-  --parameter-overrides "InstanceType=$Tipo" "DomainName=$Dominio" "KeyName=$Llave"
+# AMI mas reciente de Amazon Linux 2023 (x86_64) en la region
+$ami = aws ec2 describe-images --region $Region --owners amazon `
+  --filters 'Name=name,Values=al2023-ami-2023.*-kernel-*-x86_64' 'Name=state,Values=available' `
+  --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text
+if ($LASTEXITCODE -ne 0 -or -not $ami -or $ami -eq 'None') {
+  Write-Host 'No se pudo encontrar la imagen de Amazon Linux 2023.'
+  exit 1
+}
+
+$plantilla = Join-Path $PSScriptRoot 'aws.yml'
+$ssm = if ($SinRol) { 'false' } else { 'true' }
+$argumentos = @(
+  'cloudformation', 'deploy',
+  '--region', $Region,
+  '--stack-name', $Pila,
+  '--template-file', $plantilla,
+  '--parameter-overrides',
+  "ImageId=$ami", "SessionManager=$ssm", "InstanceType=$Tipo", "DomainName=$Dominio", "KeyName=$Llave"
+)
+if (-not $SinRol) { $argumentos += @('--capabilities', 'CAPABILITY_IAM') }
+
+aws @argumentos
 
 if ($LASTEXITCODE -ne 0) {
   Write-Host 'El despliegue fallo. Revisa los eventos de la pila en la consola de CloudFormation.'
