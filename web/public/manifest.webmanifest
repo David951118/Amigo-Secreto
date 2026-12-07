@@ -1,0 +1,19 @@
+{
+  "name": "Amigo Secreto",
+  "short_name": "Amigo Secreto",
+  "description": "Organiza y juega el amigo secreto con tu gente.",
+  "lang": "es",
+  "start_url": "/salas",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbf5e9",
+  "theme_color": "#12233f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

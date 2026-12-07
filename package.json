@@ -1,0 +1,14 @@
+{
+  "name": "amigo-secreto",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm install --prefix api && npm install --prefix web",
+    "dev": "concurrently -n api,web -c green,magenta \"npm run dev --prefix api\" \"npm run dev --prefix web\"",
+    "build": "npm run build --prefix api && npm run build --prefix web",
+    "test": "npm test --prefix api",
+    "start": "npm run start --prefix api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
